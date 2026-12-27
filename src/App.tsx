@@ -1,4 +1,4 @@
-import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   SEVERITIES,
   type Code,
@@ -152,6 +152,9 @@ function VariantTable({
 }) {
   const bad = new Set(findings.flatMap((f) => f.cells.map((c) => `${c.file}:${c.row}:${c.field}`)));
   const isBad = (v: Variant, field: Field) => bad.has(`${v.file}:${v.row}:${field}`);
+  const parts = [...new Set(product.variants.map((v) => v.file))].map((file) =>
+    product.variants.filter((v) => v.file === file),
+  );
   const columns = VARIANT_FIELDS.filter(
     ({ field }) => field === "price" || product.variants.some((v) => isBad(v, field)),
   );
@@ -169,17 +172,17 @@ function VariantTable({
             ))}
           </tr>
         </thead>
-        <tbody>
-          {product.variants.map((v, at) => (
-            <Fragment key={`${v.file}:${v.row}`}>
-              {files && v.file !== product.variants[at - 1]?.file && (
-                <tr>
-                  <th className="from" scope="rowgroup" colSpan={columns.length + 2}>
-                    {files[v.file]}
-                  </th>
-                </tr>
-              )}
+        {parts.map((variants) => (
+          <tbody key={variants[0].file}>
+            {files && (
               <tr>
+                <th className="from" scope="rowgroup" colSpan={columns.length + 2}>
+                  {files[variants[0].file]}
+                </th>
+              </tr>
+            )}
+            {variants.map((v) => (
+              <tr key={`${v.file}:${v.row}`}>
                 <td>{v.row}</td>
                 <th scope="row">
                   {v.label
@@ -212,9 +215,9 @@ function VariantTable({
                   </td>
                 ))}
               </tr>
-            </Fragment>
-          ))}
-        </tbody>
+            ))}
+          </tbody>
+        ))}
       </table>
     </div>
   );
