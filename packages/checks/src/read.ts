@@ -46,9 +46,11 @@ const FIELD_OF = new Map<string, Field>();
 for (const field of FIELDS) for (const name of HEADERS[field]) FIELD_OF.set(name, field);
 
 const plain = (header: string) => header.toLowerCase().replace(/[^a-z0-9]+/g, "");
-/** How many product-export columns a header row names, for telling the product sheet from the others. */
-export const knownColumns = (row: string[]) =>
-  new Set(row.map((cell) => FIELD_OF.get(plain(cell))).filter(Boolean)).size;
+/** How much a header row looks like a product export's. A row this reader would accept beats any that it wouldn't. */
+export function exportLikeness(row: string[]): number {
+  const known = new Set(row.map((cell) => FIELD_OF.get(plain(cell))).filter(Boolean));
+  return known.size + (known.has("handle") && known.has("title") && known.has("price") ? FIELDS.length : 0);
+}
 
 const isBlank = (row: string[]) => row.every((cell) => cell.trim() === "");
 

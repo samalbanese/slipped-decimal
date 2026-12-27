@@ -1,6 +1,6 @@
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
-import { knownColumns } from "@slipped-decimal/checks";
+import { exportLikeness } from "@slipped-decimal/checks";
 
 /** An error whose message is already a plain sentence safe to show the user as is. */
 export class FileError extends Error {
@@ -151,13 +151,14 @@ function pickSheet(wb: XLSX.WorkBook): string | undefined {
   let firstWithData: string | undefined;
   for (const name of wb.SheetNames) {
     // The checker reads the first row with anything in it as the header, so judge the sheet by that one.
-    const head = sheetRows(wb.Sheets[name], SHEET_SCAN_ROWS).find((row) => !isBlankRow(row));
+    const [head, ...rest] = sheetRows(wb.Sheets[name], SHEET_SCAN_ROWS).filter((row) => !isBlankRow(row));
     if (!head) continue;
     firstWithData ??= name;
-    const known = knownColumns(head);
-    if (known > most) {
+    // An empty template can have more of the columns than the sheet with the products on it.
+    const score = rest.length ? exportLikeness(head) : 0;
+    if (score > most) {
       best = name;
-      most = known;
+      most = score;
     }
   }
   return best ?? firstWithData ?? wb.SheetNames[0];

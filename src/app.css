@@ -1001,8 +1001,12 @@ dialog a:hover {
   background: #fff;
   color: var(--muted);
 }
-.variants td:first-child {
+.variants td:first-child,
+.variants .from {
   color: var(--muted);
+}
+.variants .from {
+  overflow-wrap: anywhere;
 }
 .healthy {
   color: var(--mint);

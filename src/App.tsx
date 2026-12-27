@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   SEVERITIES,
   type Code,
@@ -140,7 +140,16 @@ const VARIANT_FIELDS: { field: Field; label: string; value: (v: Variant) => stri
   { field: "barcode", label: "Barcode", value: (v) => v.barcode },
 ];
 
-function VariantTable({ product, findings }: { product: Product; findings: Finding[] }) {
+function VariantTable({
+  product,
+  findings,
+  files,
+}: {
+  product: Product;
+  findings: Finding[];
+  /** File names, given only when there is more than one, since a row number alone could mean either. */
+  files: string[] | null;
+}) {
   const bad = new Set(findings.flatMap((f) => f.cells.map((c) => `${c.file}:${c.row}:${c.field}`)));
   const isBad = (v: Variant, field: Field) => bad.has(`${v.file}:${v.row}:${field}`);
   const columns = VARIANT_FIELDS.filter(
@@ -161,40 +170,49 @@ function VariantTable({ product, findings }: { product: Product; findings: Findi
           </tr>
         </thead>
         <tbody>
-          {product.variants.map((v) => (
-            <tr key={`${v.file}:${v.row}`}>
-              <td>{v.row}</td>
-              <th scope="row">
-                {v.label
-                  ? v.options.map((o, i) => {
-                      const field = `option${i + 1}Value` as Field;
-                      return (
-                        <span key={i}>
-                          {i > 0 && " / "}
-                          {isBad(v, field) ? (
-                            <mark>
-                              <Value>{o}</Value>
-                            </mark>
-                          ) : (
-                            o
-                          )}
-                        </span>
-                      );
-                    })
-                  : "Only one"}
-              </th>
-              {columns.map(({ field, value }) => (
-                <td key={field}>
-                  {isBad(v, field) ? (
-                    <mark>
-                      <Value>{value(v)}</Value>
-                    </mark>
-                  ) : (
-                    value(v)
-                  )}
-                </td>
-              ))}
-            </tr>
+          {product.variants.map((v, at) => (
+            <Fragment key={`${v.file}:${v.row}`}>
+              {files && v.file !== product.variants[at - 1]?.file && (
+                <tr>
+                  <th className="from" scope="rowgroup" colSpan={columns.length + 2}>
+                    {files[v.file]}
+                  </th>
+                </tr>
+              )}
+              <tr>
+                <td>{v.row}</td>
+                <th scope="row">
+                  {v.label
+                    ? v.options.map((o, i) => {
+                        const field = `option${i + 1}Value` as Field;
+                        return (
+                          <span key={i}>
+                            {i > 0 && " / "}
+                            {isBad(v, field) ? (
+                              <mark>
+                                <Value>{o}</Value>
+                              </mark>
+                            ) : (
+                              o
+                            )}
+                          </span>
+                        );
+                      })
+                    : "Only one"}
+                </th>
+                {columns.map(({ field, value }) => (
+                  <td key={field}>
+                    {isBad(v, field) ? (
+                      <mark>
+                        <Value>{value(v)}</Value>
+                      </mark>
+                    ) : (
+                      value(v)
+                    )}
+                  </td>
+                ))}
+              </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -231,6 +249,7 @@ function ProductPanel({
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), [product]);
   const info = new Map(report.problems.map((p) => [p.code, p]));
+  const files = report.files.length > 1 ? report.files.map((f) => f.name) : null;
   return (
     <section
       className="product"
@@ -286,7 +305,8 @@ function ProductPanel({
             <p>{f.problem}</p>
             {PRODUCT_FIELDS.has(cell.field) && (
               <p className="cell">
-                {report.files[cell.file].headers[cell.field]}, row {cell.row}:{" "}
+                {report.files[cell.file].headers[cell.field]}, row {cell.row}
+                {files && ` of ${files[cell.file]}`}:{" "}
                 <mark>
                   <Value>{cell.value}</Value>
                 </mark>
@@ -305,7 +325,7 @@ function ProductPanel({
           </article>
         );
       })}
-      {product.variants.length > 0 && <VariantTable product={product} findings={findings} />}
+      {product.variants.length > 0 && <VariantTable product={product} findings={findings} files={files} />}
     </section>
   );
 }

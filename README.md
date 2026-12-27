@@ -1,6 +1,6 @@
 # Slipped Decimal
 
-A free check for Shopify product exports. Drop the file in and see which products have a wrong price, a zero weight, a SKU that belongs to something else or a missing picture, worst first, with the exact cell to change.
+A free check for Shopify product exports. Drop the file in and see which products have a wrong price, a zero weight, a SKU that belongs to something else or a missing picture, worst first, with the row and what to change.
 
 It is named after one of the mistakes it catches: a 48.00 item saved as 4.80.
 
@@ -26,7 +26,7 @@ A missing SEO title or description is listed as optional, because Shopify falls 
 - **It never estimates lost revenue.** An export doesn't hold the numbers for that.
 - **It has been tested on invented shops,** not yet on a real shop's export.
 - **Files it reads.** The classic column names (`Handle`, `Variant Price`) and the [current ones](https://help.shopify.com/en/manual/products/import-export/using-csv) (`URL handle`, `Price`), extra variant and image rows, and several files from one split export. The files can be dropped in any order. Draft, archived and unlisted products are counted, not checked.
-- **What it leaves alone.** Bigger packs and larger sizes that cost more, going by the weight or a size in the option name (24x36, 1 lb), clearance prices that show the old price, free samples, gift cards, digital items, and vendors whose products never carry a barcode. If most of a shop has no weights, that moves to Tidy up, since flat or free shipping doesn't need them. Products with only two or three variants are checked for prices ten or a hundred times out, and nothing finer. Two variants that far apart go under Tidy up, since neither can be called the wrong one. A slipped decimal on the largest of several named sizes, such as a 24x36 print beside smaller ones, is not caught.
+- **What it leaves alone.** Bigger packs and larger sizes that cost more, going by the weight or a size in the option name (24x36, 1 lb), clearance prices that show the old price, free samples, zero weights on gift cards and digital items, and vendors with three or more products that never carry a barcode. If at least 80% of what a shop ships has no weight, that moves to Tidy up, since flat or free shipping doesn't need it. Products with only two or three variants are checked for prices ten or a hundred times out, and nothing finer. Two variants that far apart go under Tidy up, since neither can be called the wrong one. A slipped decimal on the largest of several named sizes, such as a 24x36 print beside smaller ones, is not caught.
 - **What you take away.** A fix list CSV with one line per cell to change, for whatever is lit on the wall, and a one-page HTML report to print.
 
 ## Get the file
