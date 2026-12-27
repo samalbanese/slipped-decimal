@@ -8,7 +8,7 @@ It is named after one of the mistakes it catches: a 48.00 item saved as 4.80.
 
 Every active product is one tile, colored by its worst problem, with a bar inside for each variant. Choose a problem to light up only the products that have it. Choose a tile to see the value in the file and what to do about it. **Try a made-up shop** loads an invented one.
 
-The file is read in the browser tab and never uploaded. There is no account, no app to install and nothing to connect to your shop.
+The file is read in the browser tab and never uploaded. The site is served with a rule (`connect-src 'none'` in [`public/_headers`](public/_headers)) that stops the page from sending data anywhere. There is no account, no app to install and nothing to connect to your shop.
 
 ## What it looks for
 
