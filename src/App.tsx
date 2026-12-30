@@ -1,337 +1,19 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  SEVERITIES,
-  type Code,
-  type Field,
-  type Finding,
-  type Problem,
-  type Product,
-  type Report,
-  type Variant,
-} from "@slipped-decimal/checks";
+import { SEVERITIES, type Code, type Report, type Severity } from "@slipped-decimal/checks";
 import { examineFiles, sampleShop } from "./client";
-import { downloadText, fixList, reportHtml } from "./output";
-import { BlankWall, Wall } from "./Wall";
-import { indexReport, number, plural, select, SEVERITY_LABEL } from "./view";
+import { Landing } from "./components/Landing";
+import { ProblemList } from "./components/ProblemList";
+import { ProductPanel } from "./components/ProductPanel";
+import { ReportDialog } from "./components/ReportDialog";
+import { downloadText, fixList, fixListFilename } from "./output";
+import { Wall } from "./Wall";
+import { indexReport, number, plural, select, SEVERITY_LABEL, type Filter } from "./view";
 
 const PAGE = 25;
 const WORK_WITH_ME = "https://samalbanese.com/work-with-me";
+const PORTFOLIO = "https://samalbanese.com";
+const GITHUB = "https://github.com/samalbanese/slipped-decimal";
 const FILE_TYPES = ".csv,.txt,.tsv,.xlsx,.zip";
-
-/** Shows text with stray spaces made visible, since they are often the whole problem. */
-function Value({ children }: { children: string }) {
-  if (!children) return <i className="none">blank</i>;
-  const [, before, text, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(children)!;
-  const dots = (s: string) => s && <span title="A stray space">{"␣".repeat(s.length)}</span>;
-  return (
-    <>
-      {dots(before)}
-      {text}
-      {dots(after)}
-    </>
-  );
-}
-
-function ProblemList({
-  report,
-  code,
-  onPick,
-}: {
-  report: Report;
-  code: Code | null;
-  onPick: (code: Code | null) => void;
-}) {
-  const groups: { key: string; label: string; says?: string; list: Problem[] }[] = [
-    ...SEVERITIES.map((s) => ({
-      key: s,
-      label: SEVERITY_LABEL[s],
-      list: report.problems.filter((p) => p.severity === s && !p.optional),
-    })),
-    {
-      key: "optional",
-      label: "Optional",
-      says: "Not a mistake, so it doesn’t color the wall.",
-      list: report.problems.filter((p) => p.optional),
-    },
-  ];
-  return (
-    <div className="problems">
-      {groups.map(
-        ({ key, label, says, list }) =>
-          list.length > 0 && (
-            <section key={key} className={key}>
-              <h2>{label}</h2>
-              {says && <p>{says}</p>}
-              <ul>
-                {list.map((p) => (
-                  <li key={p.code}>
-                    <button
-                      aria-expanded={code === p.code}
-                      aria-label={`${p.title}, ${plural(p.products, "product")}`}
-                      onClick={() => onPick(code === p.code ? null : p.code)}
-                    >
-                      <span>{p.title}</span>
-                      <b>{number(p.products)}</b>
-                    </button>
-                    {code === p.code && (
-                      <div className="about">
-                        <p>{p.why}</p>
-                        <p>
-                          <strong>Fix:</strong> {p.fix}
-                        </p>
-                        {p.spellings.length > 0 && <Spellings problem={p} />}
-                        <p>
-                          <strong>Fine to leave when:</strong> {p.fine}
-                        </p>
-                        <button
-                          className="secondary toList"
-                          onClick={() => document.querySelector(".lines")?.scrollIntoView()}
-                        >
-                          See which {p.products === 1 ? "product" : `${number(p.products)} products`}
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ),
-      )}
-    </div>
-  );
-}
-
-function Spellings({ problem }: { problem: Problem }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? problem.spellings : problem.spellings.slice(0, 5);
-  return (
-    <>
-      <table>
-        <caption>Products using each spelling</caption>
-        <tbody>
-          {shown.map((group, i) => (
-            <tr key={i}>
-              <th scope="row">{group.label}</th>
-              <td>
-                {group.spellings.map((s) => (
-                  <span key={s.value}>
-                    <Value>{s.value}</Value> <b>{number(s.products)}</b>
-                  </span>
-                ))}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {shown.length < problem.spellings.length && (
-        <button className="textButton" onClick={() => setAll(true)}>
-          Show all {problem.spellings.length}
-        </button>
-      )}
-    </>
-  );
-}
-
-const VARIANT_FIELDS: { field: Field; label: string; value: (v: Variant) => string }[] = [
-  { field: "price", label: "Price", value: (v) => v.priceText },
-  { field: "compareAt", label: "Compare-at", value: (v) => v.compareAtText },
-  { field: "grams", label: "Grams", value: (v) => v.gramsText },
-  { field: "sku", label: "SKU", value: (v) => v.sku },
-  { field: "barcode", label: "Barcode", value: (v) => v.barcode },
-];
-
-function VariantTable({
-  product,
-  findings,
-  files,
-}: {
-  product: Product;
-  findings: Finding[];
-  /** File names, given only when there is more than one, since a row number alone could mean either. */
-  files: string[] | null;
-}) {
-  const bad = new Set(findings.flatMap((f) => f.cells.map((c) => `${c.file}:${c.row}:${c.field}`)));
-  const isBad = (v: Variant, field: Field) => bad.has(`${v.file}:${v.row}:${field}`);
-  const parts = [...new Set(product.variants.map((v) => v.file))].map((file) =>
-    product.variants.filter((v) => v.file === file),
-  );
-  const columns = VARIANT_FIELDS.filter(
-    ({ field }) => field === "price" || product.variants.some((v) => isBad(v, field)),
-  );
-  return (
-    <div className="variants" tabIndex={0} role="region" aria-label="Variants in the file">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Row</th>
-            <th scope="col">Variant</th>
-            {columns.map((c) => (
-              <th scope="col" key={c.field}>
-                {c.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        {parts.map((variants) => (
-          <tbody key={variants[0].file}>
-            {files && (
-              <tr>
-                <th className="from" scope="rowgroup" colSpan={columns.length + 2}>
-                  {files[variants[0].file]}
-                </th>
-              </tr>
-            )}
-            {variants.map((v) => (
-              <tr key={`${v.file}:${v.row}`}>
-                <td>{v.row}</td>
-                <th scope="row">
-                  {v.label
-                    ? v.options.map((o, i) => {
-                        const field = `option${i + 1}Value` as Field;
-                        return (
-                          <span key={i}>
-                            {i > 0 && " / "}
-                            {isBad(v, field) ? (
-                              <mark>
-                                <Value>{o}</Value>
-                              </mark>
-                            ) : (
-                              o
-                            )}
-                          </span>
-                        );
-                      })
-                    : "Only one"}
-                </th>
-                {columns.map(({ field, value }) => (
-                  <td key={field}>
-                    {isBad(v, field) ? (
-                      <mark>
-                        <Value>{value(v)}</Value>
-                      </mark>
-                    ) : (
-                      value(v)
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        ))}
-      </table>
-    </div>
-  );
-}
-
-const PRODUCT_FIELDS = new Set<Field>([
-  "title",
-  "description",
-  "vendor",
-  "type",
-  "seoTitle",
-  "seoDescription",
-]);
-
-function ProductPanel({
-  report,
-  product,
-  findings,
-  position,
-  onStep,
-  onOpen,
-  onClose,
-}: {
-  report: Report;
-  product: Product;
-  findings: Finding[];
-  position: string;
-  onStep: (by: 1 | -1) => void;
-  onOpen: (product: number) => void;
-  onClose: () => void;
-}) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.focus({ preventScroll: true }), [product]);
-  const info = new Map(report.problems.map((p) => [p.code, p]));
-  const files = report.files.length > 1 ? report.files.map((f) => f.name) : null;
-  return (
-    <section
-      className="product"
-      aria-labelledby="product-title"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-      }}
-    >
-      <div className="bar">
-        <button className="textButton" onClick={onClose}>
-          Back to problems
-        </button>
-        <div>
-          <button aria-label="Previous product" onClick={() => onStep(-1)}>
-            ←
-          </button>
-          <span>{position}</span>
-          <button aria-label="Next product" onClick={() => onStep(1)}>
-            →
-          </button>
-        </div>
-      </div>
-      <h2 id="product-title" tabIndex={-1} ref={title}>
-        {product.title || "Untitled product"}
-      </h2>
-      <dl>
-        {[
-          ["Vendor", product.vendor.trim()],
-          ["Type", product.type.trim()],
-          ["Handle", product.handle],
-        ].map(
-          ([label, value]) =>
-            value && (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ),
-        )}
-      </dl>
-      {findings.length === 0 && (
-        <p className="healthy">
-          {report.unchecked.length
-            ? "Nothing wrong in what this file shows."
-            : "No problems found by these checks."}
-        </p>
-      )}
-      {findings.map((f) => {
-        const cell = f.cells[0];
-        return (
-          <article key={f.id} className={info.get(f.code)!.optional ? "optional" : f.severity}>
-            <h3>{info.get(f.code)!.title}</h3>
-            <p>{f.problem}</p>
-            {PRODUCT_FIELDS.has(cell.field) && (
-              <p className="cell">
-                {report.files[cell.file].headers[cell.field]}, row {cell.row}
-                {files && ` of ${files[cell.file]}`}:{" "}
-                <mark>
-                  <Value>{cell.value}</Value>
-                </mark>
-              </p>
-            )}
-            <p className="fix">{f.fix}</p>
-            {f.related.length > 0 && (
-              <div className="related">
-                {f.related.slice(0, 6).map((i) => (
-                  <button key={i} className="textButton" onClick={() => onOpen(i)}>
-                    Open {report.products[i].title}
-                  </button>
-                ))}
-              </div>
-            )}
-          </article>
-        );
-      })}
-      {product.variants.length > 0 && <VariantTable product={product} findings={findings} files={files} />}
-    </section>
-  );
-}
 
 /** Three digits and a decimal point that has dropped below the line. */
 function Logo() {
@@ -343,12 +25,6 @@ function Logo() {
   );
 }
 
-const HOW_TO = [
-  ["Open Products", "in your Shopify admin."],
-  ["Choose Export", "then all products, as a CSV file. Shopify emails it to you."],
-  ["Drop it here.", "If you have several files, drop them in together."],
-];
-
 export function App() {
   const [report, setReport] = useState<Report | null>(null);
   const [name, setName] = useState("");
@@ -356,7 +32,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [over, setOver] = useState(false);
-  const [code, setCode] = useState<Code | null>(null);
+  const [filter, setFilter] = useState<Filter>(null);
   const [typed, setTyped] = useState("");
   const query = useDeferredValue(typed);
   const [worstFirst, setWorstFirst] = useState(false);
@@ -367,12 +43,13 @@ export function App() {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const skipPop = useRef(false);
   const failure = useRef<HTMLParagraphElement>(null);
 
   const index = useMemo(() => report && indexReport(report), [report]);
   const selection = useMemo(
-    () => report && index && select(report, index, code, query),
-    [report, index, code, query],
+    () => report && index && select(report, index, filter, query),
+    [report, index, filter, query],
   );
   const lines = useMemo(
     () => (index && selection ? index.worstFirst.filter((i) => !selection.lit || selection.lit[i]) : []),
@@ -390,6 +67,16 @@ export function App() {
   useEffect(() => {
     if (error) failure.current?.scrollIntoView({ block: "nearest" });
   }, [error]);
+  useEffect(() => {
+    if (open === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || dialog.current?.open) return;
+      e.preventDefault();
+      closeProduct();
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [open]);
 
   const latest = useRef(0);
   async function load(get: () => Promise<File[]> | File[], isSample = false) {
@@ -404,7 +91,7 @@ export function App() {
       setName(files.length > 1 ? `${files.length} files` : files[0].name);
       setSample(isSample);
       setShop(isSample ? "Tansy Lane Goods (made-up sample)" : "");
-      setCode(null);
+      setFilter(null);
       setTyped("");
       dropProduct();
       scrollTo(0, 0);
@@ -443,6 +130,20 @@ export function App() {
 
   const openSample = () => void load(async () => [await sampleShop()], true);
 
+  function goHome() {
+    latest.current++;
+    setBusy(false);
+    setError("");
+    setReport(null);
+    setName("");
+    setSample(false);
+    setShop("");
+    setFilter(null);
+    setTyped("");
+    dropProduct();
+    scrollTo(0, 0);
+  }
+
   // An open product has a history entry of its own, so the Back button closes it and keeps the results.
   function openProduct(product: number) {
     if (open === null) opener.current = document.activeElement as HTMLElement;
@@ -453,13 +154,20 @@ export function App() {
   function dropProduct() {
     setOpen(null);
     opener.current = null;
-    if (history.state?.product) history.back();
+    if (history.state?.product) {
+      skipPop.current = true;
+      history.back();
+    }
   }
   function closeProduct() {
     setOpen(null);
-    history.back();
+    if (history.state?.product) history.back();
   }
   function closed() {
+    if (skipPop.current) {
+      skipPop.current = false;
+      return;
+    }
     setOpen(null);
     const from = opener.current;
     opener.current = null;
@@ -469,20 +177,34 @@ export function App() {
       back?.focus({ preventScroll: true });
     });
   }
-  function pick(next: Code | null) {
-    setCode(next);
+  function pickCode(next: Code | null) {
+    setFilter(next ? { kind: "code", code: next } : null);
+    dropProduct();
+  }
+  function pickSeverity(next: Severity | null) {
+    setFilter(next ? { kind: "severity", severity: next } : null);
     dropProduct();
   }
 
-  const problem = report?.problems.find((p) => p.code === code);
+  const problem = filter?.kind === "code" ? report?.problems.find((p) => p.code === filter.code) : undefined;
   const describe = (i: number) => {
-    const chosen = index!.byProduct[i].find((f) => f.code === code);
-    if (chosen) return chosen.problem;
+    if (filter?.kind === "code") {
+      const chosen = index!.byProduct[i].find((f) => f.code === filter.code);
+      if (chosen) return chosen.problem;
+    } else if (filter?.kind === "severity") {
+      const list = index!.byProduct[i].filter(
+        (f) => !index!.optional.has(f.code) && f.severity === filter.severity,
+      );
+      if (list.length) {
+        const more = new Set(list.map((f) => f.code)).size - 1;
+        return list[0].problem + (more ? ` Plus ${plural(more, "other problem")}.` : "");
+      }
+    }
     const list = index!.byProduct[i].filter((f) => !index!.optional.has(f.code));
-    if (!list.length) return "Looks healthy.";
+    if (!list.length) return "No issues found by these checks.";
     const more = new Set(list.map((f) => f.code)).size - 1;
     return (
-      (code ? "Has a different problem. " : "") +
+      (filter ? "Has a different problem. " : "") +
       list[0].problem +
       (more ? ` Plus ${plural(more, "other problem")}.` : "")
     );
@@ -497,10 +219,13 @@ export function App() {
     ].filter(Boolean);
     const at = open === null ? -1 : lines.indexOf(open);
     const filtered = selection!.lit !== null;
-    // What the fix list would hold: findings on the lit products, of the chosen problem if one is chosen.
-    const fixable = report.findings.some(
-      (f) => (!code || f.code === code) && (!selection!.lit || selection!.lit[f.product]),
-    );
+    // What the fix list would hold: findings on the lit products, scoped to the active filter.
+    const fixable = report.findings.some((f) => {
+      if (selection!.lit && !selection!.lit[f.product]) return false;
+      if (filter?.kind === "code") return f.code === filter.code;
+      if (filter?.kind === "severity") return !index!.optional.has(f.code) && f.severity === filter.severity;
+      return true;
+    });
     const worst = SEVERITIES.find((s) => summary.worst[s] > 0);
     return (
       <>
@@ -518,7 +243,8 @@ export function App() {
                 </>
               ) : worst === "tidy" ? (
                 <>
-                  Nothing urgent. <em>{plural(summary.worst.tidy, "product")} to tidy up.</em>
+                  Nothing urgent.{" "}
+                  <em className="tidy">{plural(summary.worst.tidy, "product")} to tidy up.</em>
                 </>
               ) : (
                 <>
@@ -544,7 +270,7 @@ export function App() {
               className="primary"
               disabled={!fixable}
               onClick={() =>
-                downloadText("shopify-fix-list.csv", fixList(report, selection!, code), "text/csv")
+                downloadText(fixListFilename(filter, query), fixList(report, selection!, filter), "text/csv")
               }
             >
               {filtered ? "Download this fix list" : "Download fix list"}
@@ -580,7 +306,12 @@ export function App() {
                 />
               )}
               <div className="list">
-                <ProblemList report={report} code={code} onPick={pick} />
+                <ProblemList
+                  report={report}
+                  filter={filter}
+                  onPickCode={pickCode}
+                  onPickSeverity={pickSeverity}
+                />
                 {report.notes.length > 0 && (
                   <section className="notes">
                     <h2>Left alone on purpose</h2>
@@ -600,6 +331,12 @@ export function App() {
                     placeholder="Search title, SKU or vendor"
                     value={typed}
                     onChange={(e) => setTyped(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && typed) {
+                        e.preventDefault();
+                        setTyped("");
+                      }
+                    }}
                   />
                   <div className="switch" role="group" aria-label="Tile order">
                     <button aria-pressed={!worstFirst} onClick={() => setWorstFirst(false)}>
@@ -616,24 +353,26 @@ export function App() {
                     index={index!}
                     order={worstFirst ? index!.worstFirst : null}
                     selection={selection!}
-                    code={code}
+                    filter={filter}
                     open={open}
                     describe={describe}
                     onOpen={openProduct}
                   />
                 </div>
                 <div className="key">
-                  {problem || query ? (
+                  {filter || query ? (
                     <>
                       <span role="status">
                         {plural(selection!.count, "product")} lit
                         {problem && <> for “{problem.title}”</>}
+                        {filter?.kind === "severity" && <> in “{SEVERITY_LABEL[filter.severity]}”</>}
                         {query && <> matching “{query}”</>}
                       </span>
                       <button
                         className="textButton"
                         onClick={() => {
-                          pick(null);
+                          setFilter(null);
+                          dropProduct();
                           setTyped("");
                         }}
                       >
@@ -641,14 +380,14 @@ export function App() {
                       </button>
                     </>
                   ) : (
-                    <ul aria-label="Products by worst problem">
+                    <ul>
                       {SEVERITIES.map((s) => (
                         <li key={s} className={s}>
                           <b>{number(summary.worst[s])}</b> {s === "tidy" ? "to tidy up" : `cost you ${s}`}
                         </li>
                       ))}
                       <li className="clean">
-                        <b>{number(summary.clean)}</b> healthy
+                        <b>{number(summary.clean)}</b> no issues found
                       </li>
                     </ul>
                   )}
@@ -705,14 +444,26 @@ export function App() {
     <div className={over ? "app over" : "app"}>
       <header>
         <div className="shell">
-          <div className="brand">
-            <Logo />
-            <div>
-              Slipped <span>Decimal</span>
+          {report ? (
+            <button type="button" className="brand" onClick={goHome} aria-label="Slipped Decimal home">
+              <Logo />
+              <span>
+                Slipped <span>Decimal</span>
+              </span>
+            </button>
+          ) : (
+            <div className="brand">
+              <Logo />
+              <span>
+                Slipped <span>Decimal</span>
+              </span>
             </div>
-          </div>
+          )}
           <nav aria-label="Site">
-            <a className="navbtn desk" href={WORK_WITH_ME} target="_blank" rel="noopener">
+            <a className="navbtn source" href={GITHUB} target="_blank" rel="noopener">
+              GitHub
+            </a>
+            <a className="navbtn" href={WORK_WITH_ME} target="_blank" rel="noopener">
               Work with Sam
             </a>
             {report && (
@@ -743,42 +494,7 @@ export function App() {
             {results(report)}
           </>
         ) : (
-          <>
-            <div className="intro">
-              <h1>
-                Find what’s wrong with your <em>Shopify products.</em>
-              </h1>
-              <p>
-                Wrong prices, zero weights, shared SKUs, split filters. See which products are costing you,
-                worst first, and exactly what to change.
-              </p>
-            </div>
-            <div className="film drop" aria-busy={busy}>
-              <BlankWall />
-              <div className="ask">
-                <h2>
-                  {over ? "Let go to start" : busy ? "Reading the file…" : "Drop your product export here"}
-                </h2>
-                {alert}
-                <div className="actions">
-                  <button className="primary" disabled={busy} onClick={choose}>
-                    Choose file
-                  </button>
-                  <button className="secondary" disabled={busy} onClick={openSample}>
-                    Try a made-up shop
-                  </button>
-                </div>
-                <p>The file is read in this tab. It is never uploaded.</p>
-              </div>
-            </div>
-            <ol className="steps" aria-label="How to get the file">
-              {HOW_TO.map(([lead, rest]) => (
-                <li key={lead}>
-                  <strong>{lead}</strong> {rest}
-                </li>
-              ))}
-            </ol>
-          </>
+          <Landing over={over} busy={busy} alert={alert} onChoose={choose} onSample={openSample} />
         )}
         <footer>
           <span>{report ? `Read in this tab only: ${name}` : "Free. No account, no app to install."}</span>
@@ -788,46 +504,17 @@ export function App() {
                 Try the made-up shop
               </button>
             )}
+            <a href={PORTFOLIO} target="_blank" rel="noopener">
+              Sam Albanese
+            </a>
+            <a href={GITHUB} target="_blank" rel="noopener">
+              GitHub
+            </a>
             <span>Not made by or connected to Shopify.</span>
           </div>
         </footer>
       </main>
-      <dialog
-        ref={dialog}
-        aria-labelledby="report-title"
-        onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
-      >
-        <form
-          method="dialog"
-          onSubmit={() =>
-            downloadText("slipped-decimal-report.html", reportHtml(report!, index!, shop), "text/html")
-          }
-        >
-          <h2 id="report-title">One-page report</h2>
-          <p>
-            The wall, the totals and one example of each problem. Open it in any browser, then print it or
-            save it as a PDF. It names real products, so check it before you share it.
-          </p>
-          <label>
-            Shop name
-            <input
-              type="text"
-              value={shop}
-              maxLength={80}
-              placeholder="Shown at the top"
-              onChange={(e) => setShop(e.target.value)}
-            />
-          </label>
-          <div className="actions">
-            <button className="primary" type="submit">
-              Download report
-            </button>
-            <button className="plain" type="button" onClick={() => dialog.current?.close()}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      </dialog>
+      <ReportDialog dialogRef={dialog} report={report} index={index} shop={shop} onShopChange={setShop} />
     </div>
   );
 }

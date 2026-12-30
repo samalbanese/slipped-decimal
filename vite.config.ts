@@ -7,6 +7,6 @@ export default defineConfig({
   worker: { format: "es" },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts", "samples/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "packages/**/*.test.ts", "samples/**/*.test.ts"],
   },
 });

@@ -1,6 +1,6 @@
 import type { Report } from "@slipped-decimal/checks";
 import { layoutWall, paint, PAPER } from "./paint";
-import { number, plural, SEVERITY_LABEL, type Index, type Selection } from "./view";
+import { number, plural, SEVERITY_LABEL, type Filter, type Index, type Selection } from "./view";
 import { tilesFor } from "./Wall";
 
 /** Printed at the foot of the report. */
@@ -48,11 +48,21 @@ const COLUMNS = [
   "row",
 ];
 
+/** Names the downloaded fix list after what is currently filtered. */
+export function fixListFilename(filter: Filter, query: string): string {
+  if (filter?.kind === "code") return `slipped-decimal-${filter.code}.csv`;
+  if (filter?.kind === "severity")
+    return `slipped-decimal-${filter.severity === "tidy" ? "tidy-up" : `costs-you-${filter.severity}`}.csv`;
+  if (query.trim()) return "slipped-decimal-filtered-fix-list.csv";
+  return "slipped-decimal-fix-list.csv";
+}
+
 /** One line per cell to change, worst problems first, limited to the products that are lit. */
-export function fixList(report: Report, { lit }: Selection, code: string | null): string {
+export function fixList(report: Report, { lit }: Selection, filter: Filter): string {
   const lines = [COLUMNS.join(",")];
   for (const problem of report.problems) {
-    if (code && problem.code !== code) continue;
+    if (filter?.kind === "code" && problem.code !== filter.code) continue;
+    if (filter?.kind === "severity" && (problem.optional || problem.severity !== filter.severity)) continue;
     for (const f of report.findings) {
       if (f.code !== problem.code || (lit && !lit[f.product])) continue;
       const product = report.products[f.product];
@@ -77,7 +87,7 @@ export function fixList(report: Report, { lit }: Selection, code: string | null)
         );
     }
   }
-  return `﻿${lines.join("\r\n")}\r\n`;
+  return `\ufeff${lines.join("\r\n")}\r\n`;
 }
 
 const safe = (text: string) =>
@@ -102,12 +112,13 @@ function wallPicture(report: Report, index: Index): string {
 }
 
 /** A single printed page: what was checked, the wall, and every problem with one example. */
-export function reportHtml(report: Report, index: Index, shop: string): string {
+export function reportHtml(report: Report, index: Index, shop: string, picture?: string): string {
   const { summary } = report;
   const name = shop.trim() || "Your shop";
   const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
   const [clean, tidy, sales, money] = PAPER.tone;
   const rows = report.problems.filter((p) => !p.optional);
+  const wallSrc = picture ?? wallPicture(report, index);
   const example = (code: string) => {
     const f = report.findings.find((x) => x.code === code)!;
     return `${clip(report.products[f.product].title || "Untitled product", 44)}: ${clip(f.problem, 110)}`;
@@ -126,8 +137,8 @@ export function reportHtml(report: Report, index: Index, shop: string): string {
  </style></head><body><main>
  <h1>${safe(name)}</h1>
  <p>Slipped Decimal, ${today}. ${plural(summary.active, "active product")} and ${plural(summary.variants, "variant")} checked.${report.unchecked.length ? ` Skipped, because the file has no column for them: ${report.unchecked.join(", ")}.` : ""}</p>
- <ul>${total("money", summary.worst.money, "may cost you money")}${total("sales", summary.worst.sales, "may cost you sales")}${total("tidy", summary.worst.tidy, "to tidy up")}${total("clean", summary.clean, "look healthy")}</ul>
- <img alt="Every active product as one tile, colored by its worst problem" src="${wallPicture(report, index)}">
+ <ul>${total("money", summary.worst.money, "may cost you money")}${total("sales", summary.worst.sales, "may cost you sales")}${total("tidy", summary.worst.tidy, "to tidy up")}${total("clean", summary.clean, "no issues found")}</ul>
+ <img alt="Every active product as one tile, colored by its worst problem" src="${wallSrc}">
  ${
    rows.length
      ? `<table><thead><tr><th>Problem, with one example</th><th>Products</th><th>What to do</th></tr></thead><tbody>${rows
@@ -138,5 +149,5 @@ export function reportHtml(report: Report, index: Index, shop: string): string {
          .join("")}</tbody></table>`
      : "<p>No problems were found by these checks.</p>"
  }
- <footer>Red costs you money, yellow costs you sales, blue is housekeeping. Each product counts once in the totals above, by its worst problem. Made with Slipped Decimal, ${SITE}</footer></main></body></html>`;
+ <footer>Red costs you money, yellow costs you sales, blue is housekeeping. Each product counts once in the totals above, by its worst problem. Price checks compare variants within each product. Made with Slipped Decimal, ${SITE}</footer></main></body></html>`;
 }

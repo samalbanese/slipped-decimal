@@ -1,6 +1,6 @@
 # Slipped Decimal
 
-A free check for Shopify product exports. Drop the file in and see which products have a wrong price, a zero weight, a SKU that belongs to something else or a missing picture, worst first, with the row and what to change.
+A free check for Shopify product exports, live at [slippeddecimal.samalbanese.com](https://slippeddecimal.samalbanese.com). Drop the file in and see which products have a wrong price, a zero weight, a SKU that belongs to something else or a missing picture, worst first, with the row and what to change.
 
 It is named after one of the mistakes it catches: a 48.00 item saved as 4.80.
 
@@ -47,7 +47,8 @@ npm run dev
 ## How it is put together
 
 - `packages/checks` holds the checks and the export reader. It has no framework and no dependencies: `examine(files)` takes rows of text and returns a report.
-- `src` is the page: React, one canvas for the wall, and a worker that reads and checks the files so a big shop doesn't freeze the tab.
+- `src` is the page: React, modular components in `src/components/`, one canvas for the wall, and a worker that reads and checks the files so a big shop doesn't freeze the tab. Click a severity heading to filter the wall and export a targeted fix list.
+- Unit tests sit beside the code in `packages/checks/src/*.test.ts`, `src/*.test.ts`, `src/parse/table.test.ts` and `samples/answer-key.test.ts`.
 - `samples` holds the made-up shop of 400 products and an [answer key](samples/answer-key.json). A test proves the checker finds exactly the 362 cells that were planted, under both sets of Shopify column names. `npm run samples` regenerates both. Add `-- --large 10000` for a 10,000-product file.
 
 ## Who made it

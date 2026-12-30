@@ -48,7 +48,9 @@ export function indexReport(report: Report): Index {
   };
 }
 
-/** What the wall and the lists show, given the chosen problem and the search. */
+/** What the wall and the lists show, given the chosen filter and the search. */
+export type Filter = { kind: "code"; code: Code } | { kind: "severity"; severity: Severity } | null;
+
 export interface Selection {
   /** 1 for a product that is lit, 0 for one that is dimmed. null when nothing is filtered. */
   lit: Uint8Array | null;
@@ -56,18 +58,24 @@ export interface Selection {
   count: number;
 }
 
-export function select(report: Report, index: Index, code: Code | null, query: string): Selection {
+export function select(report: Report, index: Index, filter: Filter, query: string): Selection {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!code && !words.length) return { lit: null, tone: index.worst, count: report.products.length };
+  if (!filter && !words.length) return { lit: null, tone: index.worst, count: report.products.length };
   const lit = new Uint8Array(report.products.length);
   let count = 0;
   let tone = index.worst;
-  if (code) {
+  if (filter) {
     tone = new Uint8Array(report.products.length);
-    for (const f of report.findings) if (f.code === code) tone[f.product] = toneOf(f.severity);
+    if (filter.kind === "code") {
+      for (const f of report.findings) if (f.code === filter.code) tone[f.product] = toneOf(f.severity);
+    } else {
+      for (const f of report.findings)
+        if (!index.optional.has(f.code) && f.severity === filter.severity)
+          tone[f.product] = toneOf(filter.severity);
+    }
   }
   for (let i = 0; i < lit.length; i++) {
-    if ((code && !tone[i]) || !words.every((w) => index.text[i].includes(w))) continue;
+    if ((filter && !tone[i]) || !words.every((w) => index.text[i].includes(w))) continue;
     lit[i] = 1;
     count++;
   }

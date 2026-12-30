@@ -113,7 +113,7 @@ const FAR = 2.5;
 const PACK =
   /\b(pack|set|case|bundle|box|bulk|wholesale|dozen|deposit|trial|mini|refill|kit|pair)\b|\b\d+\s?x\b|\bx\s?\d+\b/i;
 
-const median = (values: number[]) => values.sort((a, b) => a - b)[(values.length - 1) >> 1];
+const median = (values: number[]) => [...values].sort((a, b) => a - b)[(values.length - 1) >> 1];
 /** 4.80 against 48.00, or 4800 against 48.00. */
 const decimalSlip = (a: number, b: number) => {
   const ratio = Math.max(a, b) / Math.min(a, b);
@@ -190,7 +190,7 @@ const pricedApart =
       if (!odd.length) continue;
       const usualText = normal.find((v) => v.price === usual)!.priceText;
       const oddText = listed([...new Set(odd.map((v) => v.priceText))]);
-      const hint = !pair && odd.every(slipped) ? " That looks like a decimal point in the wrong place." : "";
+      const hint = odd.every(slipped) ? " That looks like a decimal point in the wrong place." : "";
       // After a slip, the sibling with the same digits is the price that was meant. If the siblings
       // don't agree on one, or none matches, no price is named.
       const meant = odd.map((v) => {
@@ -271,8 +271,13 @@ const sharedSku: Check = (shop) => {
   for (const p of shop.products) {
     const hit = p.variants.filter((v) => (owners.get(v.sku.toLowerCase())?.size ?? 0) > 1);
     if (!hit.length) continue;
-    const skus = [...new Set(hit.map((v) => v.sku))];
-    const key = skus.join("\n").toLowerCase();
+    const seenSkus = new Map<string, string>();
+    for (const v of hit) {
+      const low = v.sku.toLowerCase();
+      if (!seenSkus.has(low)) seenSkus.set(low, v.sku);
+    }
+    const skus = [...seenSkus.values()];
+    const key = [...seenSkus.keys()].join("\n");
     const sets = skus.map((sku) => owners.get(sku.toLowerCase())!).sort((a, b) => b.size - a.size);
     let total = sharing.get(key);
     if (total === undefined) {
@@ -438,6 +443,18 @@ const identicalVariants: Check = (shop) => {
     const repeated = [...groups.values()].filter((g) => g.length > 1);
     if (!repeated.length) continue;
     const all = repeated.flat();
+    const cells = repeated.flatMap((g) => {
+      const width = Math.max(...g.map((v) => v.options.length));
+      let slot = 0;
+      for (let i = 0; i < width; i++) {
+        if (new Set(g.map((v) => v.options[i] ?? "")).size > 1) {
+          slot = i;
+          break;
+        }
+      }
+      const field = `option${(slot + 1) as 1 | 2 | 3}Value` as Field;
+      return g.map((v) => onVariant(v, field, v.options[slot] ?? ""));
+    });
     const labels = repeated.map((g) => `“${g[0].label || "Default Title"}”`);
     const rows = all.map((v) => String(v.row));
     findings.push(
@@ -446,7 +463,7 @@ const identicalVariants: Check = (shop) => {
         p,
         `${listed(labels)} ${labels.length === 1 ? "is" : "are"} listed more than once, on rows ${listed(rows, 6)}.`,
         "Merge the stock into one variant and delete the other, or correct its option value.",
-        all.map((v) => onVariant(v, "option1Value", v.options[0] ?? "")),
+        cells,
       ),
     );
   }
@@ -517,13 +534,29 @@ const optionSpelling: Check = (shop) => {
     p.optionNames.flatMap((name, slot) => (name && squash(name) !== "title" ? [{ name, slot }] : []));
 
   const usage: Usage = new Map();
+  const kindNames = new Map<string, Map<string, number>>();
   for (const p of shop.products)
-    for (const { name, slot } of slots(p))
+    for (const { name, slot } of slots(p)) {
+      const kind = optionKind(name);
+      if (kind !== "Color" && kind !== "Size") {
+        let names = kindNames.get(kind);
+        if (!names) kindNames.set(kind, (names = new Map()));
+        const clean = tidy(name);
+        if (clean) names.set(clean, (names.get(clean) ?? 0) + 1);
+      }
       for (const v of p.variants) {
         const value = v.options[slot];
         if (value?.trim()) use(usage, keyOf(name, value), value, p.index);
       }
-  const { best, spellings } = clashes(usage, (key) => key[0].toUpperCase() + key.slice(1, key.indexOf("\n")));
+    }
+  const labelOfKind = (key: string) => {
+    const kind = key.slice(0, key.indexOf("\n"));
+    if (kind === "Color" || kind === "Size") return kind;
+    const names = kindNames.get(kind);
+    if (names?.size) return [...names].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0];
+    return kind ? kind[0].toUpperCase() + kind.slice(1) : "Option";
+  };
+  const { best, spellings } = clashes(usage, labelOfKind);
 
   const findings: Finding[] = [];
   for (const p of shop.products)

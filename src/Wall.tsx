@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { Code, Report } from "@slipped-decimal/checks";
+import type { Report } from "@slipped-decimal/checks";
 import { BONES_FROM, FILM, layoutWall, paint, type Layout, type Wall as Tiles } from "./paint";
-import type { Index, Selection } from "./view";
+import type { Filter, Index, Selection } from "./view";
 
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const cellKey = (file: number, row: number) => file * 1e7 + row;
@@ -12,7 +12,7 @@ export function tilesFor(
   index: Index,
   order: number[] | null,
   { lit, tone }: Selection,
-  code: Code | null,
+  filter: Filter,
 ): Tiles {
   const product = (at: number) => (order ? order[at] : at);
   // Rows of the variants to blame. A problem with the whole product blames none in particular.
@@ -20,7 +20,13 @@ export function tilesFor(
   const faultsOf = (p: number) => {
     let rows = faults.get(p);
     if (!rows) {
-      const list = index.byProduct[p].filter((f) => (code ? f.code === code : !index.optional.has(f.code)));
+      const list = index.byProduct[p].filter((f) =>
+        filter
+          ? filter.kind === "code"
+            ? f.code === filter.code
+            : !index.optional.has(f.code) && f.severity === filter.severity
+          : !index.optional.has(f.code),
+      );
       rows = new Set(
         list
           .filter((f) => f.severity === list[0].severity)
@@ -77,7 +83,7 @@ export function Wall({
   index,
   order,
   selection,
-  code,
+  filter,
   open,
   describe,
   onOpen,
@@ -86,7 +92,7 @@ export function Wall({
   index: Index;
   order: number[] | null;
   selection: Selection;
-  code: Code | null;
+  filter: Filter;
   open: number | null;
   /** One line saying what is wrong with a product, for the tooltip and screen readers. */
   describe: (product: number) => string;
@@ -94,14 +100,15 @@ export function Wall({
 }) {
   const [box, width] = useWidth<HTMLDivElement>();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const prev = useRef<HTMLCanvasElement | null>(null);
   const count = report.products.length;
   const layout = useMemo(
     () => (width ? layoutWall(count, width, width < 500 ? 250 : 520, width < 500 ? 7 : 9) : null),
     [count, width],
   );
   const tiles = useMemo(
-    () => tilesFor(report, index, order, selection, code),
-    [report, index, order, selection, code],
+    () => tilesFor(report, index, order, selection, filter),
+    [report, index, order, selection, filter],
   );
   const productAt = (at: number) => (order ? order[at] : at);
   const placeOf = useMemo(() => {
@@ -117,20 +124,32 @@ export function Wall({
     const { ctx, scale } = fit(canvas.current, layout);
     const arriving = seen.current !== report;
     const resized = drawn.current !== layout;
-    seen.current = report;
     drawn.current = layout;
     const whole = () => {
+      seen.current = report;
       ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, layout.width, layout.height);
       paint(ctx, layout, tiles, FILM, scale);
     };
     if (still() || (resized && !arriving)) return whole();
 
+    let snapshot: HTMLCanvasElement | null = null;
+    if (!arriving) {
+      snapshot = prev.current ?? (prev.current = document.createElement("canvas"));
+      snapshot.width = canvas.current.width;
+      snapshot.height = canvas.current.height;
+      snapshot.getContext("2d")!.drawImage(canvas.current, 0, 0);
+    }
+
     let frame = 0;
-    const from = performance.now();
-    const length = arriving ? 900 : 240;
+    let from = 0;
+    const length = arriving ? 900 : 200;
     if (arriving) ctx.clearRect(0, 0, layout.width, layout.height);
     const step = (now: number) => {
+      if (!from) {
+        from = now;
+        seen.current = report;
+      }
       const t = Math.min(1, Math.max(0, (now - from) / length));
       if (t === 1) return whole();
       if (arriving) {
@@ -151,7 +170,11 @@ export function Wall({
         ctx.fillStyle = "#e6ffc4";
         ctx.fillRect(x - 2, 0, 2, layout.height);
       } else {
-        ctx.globalAlpha = t;
+        const e = 1 - (1 - t) ** 3;
+        ctx.globalAlpha = 1;
+        ctx.clearRect(0, 0, layout.width, layout.height);
+        if (snapshot) ctx.drawImage(snapshot, 0, 0, layout.width, layout.height);
+        ctx.globalAlpha = e;
         paint(ctx, layout, tiles, FILM, scale);
         ctx.globalAlpha = 1;
       }
@@ -284,21 +307,31 @@ export function Wall({
           <i ref={mark} className="mark" style={place(marked)} aria-hidden="true" />
         )}
         {layout && hover !== null && <i className="mark soft" style={place(hover)} aria-hidden="true" />}
-        {layout && tip !== null && tip < count && (
-          <div
-            className="tip"
-            aria-hidden="true"
-            style={{
-              top: (Math.floor(tip / layout.cols) + 1) * layout.step + 7,
-              ...((tip % layout.cols) * layout.step < width / 2
-                ? { left: (tip % layout.cols) * layout.step }
-                : { right: width - ((tip % layout.cols) + 1) * layout.step }),
-            }}
-          >
-            <strong>{report.products[productAt(tip)].title || "Untitled product"}</strong>
-            <span>{describe(productAt(tip))}</span>
-          </div>
-        )}
+        {layout &&
+          tip !== null &&
+          tip < count &&
+          (() => {
+            const row = Math.floor(tip / layout.cols);
+            const col = tip % layout.cols;
+            const above = (row + 1) * layout.step + 96 > layout.height && row > 1;
+            return (
+              <div
+                className="tip"
+                aria-hidden="true"
+                style={{
+                  ...(above
+                    ? { bottom: layout.height - row * layout.step + 8 }
+                    : { top: (row + 1) * layout.step + 8 }),
+                  ...(col * layout.step < width / 2
+                    ? { left: col * layout.step }
+                    : { right: width - (col + 1) * layout.step }),
+                }}
+              >
+                <strong>{report.products[productAt(tip)].title || "Untitled product"}</strong>
+                <span>{describe(productAt(tip))}</span>
+              </div>
+            );
+          })()}
       </div>
       {layout && (
         <p className="hint">

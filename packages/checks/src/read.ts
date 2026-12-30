@@ -56,7 +56,7 @@ const isBlank = (row: string[]) => row.every((cell) => cell.trim() === "");
 
 /** "1,299.00", "$48", "48,00" and "1.299,00" all read as numbers. Anything else is null. */
 export function amount(text: string): number | null {
-  let s = text.replace(/[\s $£€¥]/g, "");
+  let s = text.replace(/[\s\u00a0$£€¥]/g, "");
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replaceAll(",", "");
   else if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(s)) s = s.replaceAll(".", "").replace(",", ".");
   else if (/^\d+,\d{1,2}$/.test(s)) s = s.replace(",", ".");
@@ -70,14 +70,33 @@ const ENTITIES: Record<string, string> = {
   gt: ">",
   quot: '"',
   "#39": "'",
+  apos: "'",
+  lsquo: "\u2018",
+  rsquo: "\u2019",
+  ldquo: "\u201c",
+  rdquo: "\u201d",
+  ndash: "\u2013",
+  mdash: "\u2014",
 };
 /** The words a shopper would see, with tags, styles and entities taken out. */
 export function visibleText(html: string): string {
   return html
     .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ")
     .replace(/<[^<>]*>/g, " ")
-    .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (_, name: string) => ENTITIES[name])
-    .replace(/[\s ​﻿]+/g, " ")
+    .replace(/&([a-z]+|#\d+|#x[0-9a-f]+);/gi, (match, token: string) => {
+      const low = token.toLowerCase();
+      if (Object.hasOwn(ENTITIES, low)) return ENTITIES[low];
+      if (low.startsWith("#x")) {
+        const code = Number.parseInt(low.slice(2), 16);
+        return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+      }
+      if (low.startsWith("#")) {
+        const code = Number.parseInt(low.slice(1), 10);
+        return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+      }
+      return match;
+    })
+    .replace(/[\s\u00a0\u200b\ufeff]+/g, " ")
     .trim();
 }
 
@@ -89,7 +108,7 @@ function columnsOf(file: SourceFile, headerRow: number) {
     const field = FIELD_OF.get(plain(cell));
     if (field === undefined || at[field] !== undefined) return;
     at[field] = i;
-    headers[field] = cell.replace(/^﻿/, "").trim();
+    headers[field] = cell.replace(/^\ufeff/, "").trim();
   });
   if (at.handle === undefined || at.title === undefined || at.price === undefined) {
     const names = new Set(raw.map(plain));
@@ -160,6 +179,10 @@ export function readExports(files: SourceFile[]): Shop {
       };
       const get = (field: Field) => raw(field).trim();
 
+      if (copy) {
+        shop.repeatedRows++;
+        continue;
+      }
       const handle = get("handle").toLowerCase();
       const title = get("title");
       let product: Draft | null = handle ? (byHandle.get(handle) ?? null) : title ? null : last;
@@ -168,10 +191,6 @@ export function readExports(files: SourceFile[]): Shop {
         // The same product again in a later file, not the rest of one that was cut in half.
         repeats.add(handle);
         shop.repeated++;
-        continue;
-      }
-      if (copy) {
-        shop.repeatedRows++;
         continue;
       }
       // The files can arrive in any order, so the rest of a product may come before its title row.
@@ -255,9 +274,9 @@ export function readExports(files: SourceFile[]): Shop {
     else if (status !== "active") shop.otherStatus++;
     else {
       if (!product.variants.length && spare) product.variants.push(spare);
-      // Variants from the file with the title row come first, whichever file was read first.
+      // Variants from the file with the title row come first, then deterministically by file and row.
       const rest = (v: Variant) => Number(v.file !== product.file);
-      product.variants.sort((a, b) => rest(a) - rest(b));
+      product.variants.sort((a, b) => rest(a) - rest(b) || a.file - b.file || a.row - b.row);
       product.index = shop.products.length;
       shop.products.push(product);
     }
